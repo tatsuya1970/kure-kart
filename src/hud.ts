@@ -2,9 +2,20 @@
 import type { Kart } from './kart';
 import type { Track } from './track';
 import { ITEM_ICON } from './items';
-import { t } from './i18n';
+import { placePhotoUrl, type PlaceInfo } from './places';
+import { t, isJa } from './i18n';
 
 const $ = (id: string) => document.getElementById(id)!;
+/** 経由地の紹介の看板を出しておく時間 (s) */
+const PLACE_SEC = 4.5;
+/**
+ * 次の経由地が近いとき、今の看板を少なくともこれだけ見せてから入れ替える (s)。
+ * 呉のコースは経由地が詰まっている所があり (めがね橋 → 入船山記念館は 50m、
+ * てつのくじら館 → 大和ミュージアムは 100m)、すぐ入れ替えると前の看板を読めない
+ */
+const PLACE_MIN = 3;
+/** 入れ替えるときに、引っ込めてから次を出すまでの間 (s)。CSS の transition と同じ長さ */
+const PLACE_GAP = 0.45;
 
 // タイトル画面のコース図。走行線と経由地名、スタート / ゴール地点と進行方向を描く。
 // canvas は実ピクセルを 2 倍で持ち、以下は論理座標 (CSS ピクセル) で描く。
@@ -116,6 +127,15 @@ export class Hud {
   private mapScale = 1; private mapOx = 0; private mapOz = 0;
   private landmarkTimer = 0;
   private centerTimer = 0;
+  /** 経由地の紹介の看板 (写真付きのカード) */
+  private placeCard = $('placeCard');
+  private placePhoto = $('placePhoto') as HTMLImageElement;
+  private placeTimer = 0;
+  /** 今の看板を出してからの時間 (s) */
+  private placeAge = 0;
+  /** 今の看板の後に出す看板 (1 つだけ持つ) と、引っ込めてからの残りの間 */
+  private placeNext: { name: string; sub: string; p: PlaceInfo } | null = null;
+  private placeGap = 0;
   private rouletteIcons = ['💨', '🛢️', '🏀', '🛡️'];
 
   /** 一本道のときだけ使う「ゴールまで」の表示 */
@@ -143,9 +163,30 @@ export class Hud {
   private toMap(x: number, z: number): [number, number] { return [x * this.mapScale + this.mapOx, z * this.mapScale + this.mapOz]; }
 
   showLandmark(name: string) { this.landmark.textContent = name; this.landmark.style.opacity = '1'; this.landmarkTimer = 2.2; }
+  /**
+   * 経由地の紹介の看板を出す (PLACE_SEC 秒)。name は選んだ言語の地名、sub はもう一方の言語。
+   * 写真の撮影者とライセンスを下に小さく添える (CC BY / BY-SA の表示義務)。
+   * 別の看板が出ていれば、それを PLACE_MIN 秒は見せてから引っ込めて入れ替える (update)
+   */
+  showPlace(name: string, sub: string, p: PlaceInfo) {
+    if (this.placeTimer > 0 || this.placeNext) { this.placeNext = { name, sub, p }; return; }
+    this.fillPlace(name, sub, p);
+  }
+  private fillPlace(name: string, sub: string, p: PlaceInfo) {
+    this.placePhoto.src = placePhotoUrl(p);
+    $('placeName').textContent = name;
+    $('placeSub').textContent = sub;
+    $('placeText').textContent = isJa ? p.ja : p.en;
+    $('placeCredit').textContent = p.credit
+      ? `${t('place.photo')}: ${p.credit.by} / ${p.credit.license} (Wikimedia Commons)`
+      : t('place.gameView');
+    this.placeCard.classList.add('show');
+    this.placeTimer = PLACE_SEC;
+    this.placeAge = 0;
+  }
   showCenter(text: string, dur = 1, color = '#ffd83d') { this.center.textContent = text; this.center.style.color = color; this.center.style.opacity = '1'; this.centerTimer = dur; }
 
-  update(dt: number, player: Kart, karts: Kart[], raceTime: number, track: Track, labels: { idx: number; name: string; sub: string; short: string }[]) {
+  update(dt: number, player: Kart, karts: Kart[], raceTime: number, track: Track, labels: { idx: number; short: string }[]) {
     if (this.remain) this.remain.textContent = (Math.max(0, track.length - player.s) / 1000).toFixed(2);
     else this.lapNum.textContent = String(Math.max(1, Math.min(player.lap, Number(this.lapTotal.textContent))));
     const t = Math.max(0, raceTime);
@@ -162,6 +203,16 @@ export class Hud {
     this.item.style.borderColor = player.item ? '#ffd83d' : '#fff';
     if (this.landmarkTimer > 0) { this.landmarkTimer -= dt; if (this.landmarkTimer <= 0) this.landmark.style.opacity = '0'; }
     if (this.centerTimer > 0) { this.centerTimer -= dt; if (this.centerTimer <= 0) this.center.style.opacity = '0'; }
+    if (this.placeTimer > 0) {
+      this.placeTimer -= dt; this.placeAge += dt;
+      // 次の看板が待っていれば、今の看板は PLACE_MIN 秒見せたところで引っ込める
+      if (this.placeNext && this.placeAge >= PLACE_MIN) this.placeTimer = 0;
+      if (this.placeTimer <= 0) { this.placeCard.classList.remove('show'); this.placeGap = PLACE_GAP; }
+    } else if (this.placeNext) {
+      // 引っ込めきってから次を出す (中身が滑り出す途中で変わらないように)
+      this.placeGap -= dt;
+      if (this.placeGap <= 0) { const q = this.placeNext; this.placeNext = null; this.fillPlace(q.name, q.sub, q.p); }
+    }
     this.wrong.style.display = player.wrongWayTime > 1.2 ? 'block' : 'none';
     // ミニマップ
     if (this.mmHidden) return;

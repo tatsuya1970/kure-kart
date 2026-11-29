@@ -14,6 +14,7 @@ import { buildRail, type RailSystem } from './rail';
 import { Parks } from './parks';
 import { buildKureStation, kureStationView, buildShipyard, buildAkishio, buildAlleySubs, buildOndoBridge, buildSecondOndoBridge, loadYamatoMuseum, loadYamatoShip, landmarkBlocksBuilding } from './landmarks';
 import { loadLod2 } from './lod2';
+import { PLACES, preloadPlacePhotos } from './places';
 import { rng, lerp, clamp, assetUrl, WAYPOINTS, llToXZ } from './geo';
 import { resolveQuality, saveQuality, allPresets, type QualityLevel } from './quality';
 import { t, lang, isJa, setLang, applyDomLang } from './i18n';
@@ -376,6 +377,10 @@ async function main() {
   const INTRO_LEN = 9;
   let introT = 0;
   const beginRace = () => {
+    // 一本道ではカートをスタートライン (呉駅) の先に並べるので、呉駅の経由地は「通る」ことが無い。
+    // 発走前の演出で呉駅を映しているあいだに看板を出す (?nointro=1 ならカウントダウンのあいだ)。
+    // 30 は Track.buildMesh で地名看板をスタートゲートと重なるとして省く範囲と同じ
+    if (track.open) { const l = track.labels.find(l => l.idx < 30); if (l) showLabel(l); }
     if (params.get('nointro')) { state = 'countdown'; countdown = 3.999; audio.countdown(); return; }
     state = 'intro'; introT = 0;
   };
@@ -385,12 +390,23 @@ async function main() {
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
   let camFov = 70;
 
+  /** 経由地を通ったときの表示。紹介のある経由地は写真付きの看板 (src/places.ts)、無ければ地名の帯 */
+  function showLabel(l: Track['labels'][number]) {
+    lastLabel = l.idx;
+    const place = PLACES[l.key];
+    if (place) hud.showPlace(l.name, l.sub, place); else hud.showLandmark(l.name);
+  }
+
   function finishRace() {
     player.finished = true; player.finishTime = raceTime;
     if (net?.started) net.emit({ t: 'fin', slot: mySlot, time: raceTime });
     state = 'finish';
     audio.finish();
     hud.showCenter(t('race.finish'), 3);
+    // ゴールの経由地 (音戸) は走行線の最後の点にあり、ゴールラインはその 3m 手前 (kart.ts) なので、
+    // ゴールした瞬間にはまだ通っていない。止まる所によっては通らないまま終わるので、ゴールと同時に出す
+    const goal = track.open ? track.labels.find(l => l.idx > track.n - 30) : undefined;
+    if (goal && lastLabel !== goal.idx) showLabel(goal);
     // 素材撮り (?rec=1) ではリザルト画面を出さない。実時間のタイマーなので、
     // 1 コマずつ撮っている間に 2.5 秒が過ぎてゴール直後の画がふさがれてしまう。
     if (!recMode) setTimeout(showResults, 2500);
@@ -424,6 +440,7 @@ async function main() {
 
   loaded = true;
   report('load', 'ready', { ms: Math.round(performance.now()) });
+  preloadPlacePhotos();   // 紹介の看板の写真 (14 枚で 1.3MB ほど)。読み込みの後で、発走までに
   startBtn.disabled = false;
   startBtn.textContent = t('btn.solo');
   setupRankingButton();   // トップ画面のランキングのボタン
@@ -1039,12 +1056,13 @@ async function main() {
     // 順位
     const order = [...karts].sort((a, b) => (a.finished && b.finished) ? a.finishTime - b.finishTime : a.finished ? -1 : b.finished ? 1 : b.progress - a.progress);
     order.forEach((k, i) => (k.rank = i + 1));
-    // 地名表示 (通過した直後の数サンプルだけ出す)。
+    // 地名表示 (通過した直後の数サンプルだけ出す)。紹介のある経由地は写真付きの看板 (showLabel)。
     // 周回コースでは index の差を循環させるが、一本道では Track.wrap が両端で
     // 止めてしまい、後ろのラベルの差がすべて 0 になる。素の差で判定する。
+    // スタートの呉駅とゴールの音戸は、通るより先に beginRace と finishRace で出している (lastLabel で二度は出さない)
     for (const l of track.labels) {
       const d = track.open ? player.trackIdx - l.idx : track.wrap(player.trackIdx - l.idx);
-      if (d >= 0 && d < 6 && lastLabel !== l.idx && racing) { lastLabel = l.idx; hud.showLandmark(l.name); }
+      if (d >= 0 && d < 6 && lastLabel !== l.idx && racing) showLabel(l);
     }
   }
 

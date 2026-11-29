@@ -316,6 +316,17 @@ trystero 0.25 は同じ appId なら部屋をまたいで WebRTC 接続を共有
 
 入船山公園・串山公園・恵下山公園・アレイからすこじまなど 15 か所、樹木 592 本を芝生と樹木で再現しています（`src/parks.ts` と `data/parks.json`）。PLATEAU には公園の輪郭が無いので、OpenStreetMap の輪郭を `tools/fetch_parks.mjs` → `tools/build_parks.mjs` で取り込み、コースから 400m 以内・面積 2000m² 以上のものだけを残しています。山の公園（入船山・串山・恵下山・金毘羅山・寺迫）は樹林にしています。
 
+## 経由地の紹介の看板
+
+経由地（`data/course.json` の `label: true` の 14 か所）を通ると、写真と短い紹介文を載せた大きな看板が画面の右に 4.5 秒出ます（スマホでは左上に横長で）。地名の帯はこの看板に置き換わります（帯は「列車に接触!」などの知らせに使い続けます）。
+
+- **一本道なので、スタートとゴールの経由地は出す時を変えています。** カートは呉駅（スタートライン）の先に並ぶので、呉駅は「通る」ことがありません。発走前の演出で呉駅を映しているあいだに出します（`?nointro=1` ならカウントダウンのあいだ）。ゴールの音戸は走行線の最後の点にあり、ゴールラインはその 3m 手前なので、ゴールと同時に出します（`src/main.ts` の `beginRace` と `finishRace`）。
+- **経由地が詰まっている所は順番に出します。** めがね橋 → 入船山記念館は 50m、てつのくじら館 → 大和ミュージアムは 100m しか離れておらず、最高速（56m/s）だと 1〜2 秒で次に着きます。前の看板を 3 秒は見せてから引っ込め、次を出します（`src/hud.ts` の `PLACE_MIN`）。
+- **写真は Wikimedia Commons の自由ライセンスのもの**です（CC0・CC BY・CC BY-SA）。看板の下に撮影者とライセンスを出し、元の写真・撮影者・加工内容は [DATA_LICENSE.md](DATA_LICENSE.md) にまとめてあります。Commons に町や道そのものの写真が無い警固屋だけは、このゲームの画面（北の上空から、湾沿いの道と音戸大橋のほうを見る。`?photo=34.2080,132.5435,10,260,200`）で代えています。
+- 写真は `public/photos/` の 800×450（16:9）の JPEG（14 枚で 1.3MB ほど）。読み込みが終わった後に先に読んでおくので、看板が出たときに写真が空のままにはなりません。
+- 紹介文の事実は、主にこの README のコースの説明と、Commons の写真の説明（呉市海事歴史科学館という名前、入船山記念館の建物の 1906 年、アレイからすこじまのれんが倉庫、音戸の瀬戸の幅 90m など）から取っています。
+- 紹介文と写真の対応は `src/places.ts` の `PLACES`（キーは `data/course.json` の経由地の `name`）。写真を差し替えるときは、Commons で自由ライセンスか確かめてから 16:9 に切り抜いて縮め、`PLACES` の `credit` と DATA_LICENSE.md の表を直してください。
+
 ## セットアップ
 
 ```bash
@@ -541,7 +552,9 @@ src/net.ts        オンライン対戦 (サーバー無しの P2P, WebRTC) と�
 src/i18n.ts       日本語 / 英語の切り替え
 src/kart.ts       カート物理・モデル・AI
 src/items.ts      アイテムボックス・コイン・オイル・ボール
-src/hud.ts        HUD・ミニマップ
+src/hud.ts        HUD・ミニマップ・経由地の紹介の看板
+src/places.ts     経由地の紹介の看板の中身 (写真・紹介文・写真のクレジット)
+public/photos/    紹介の看板の写真 (Wikimedia Commons とゲーム画面。DATA_LICENSE.md)
 src/audio.ts      WebAudio 効果音
 src/main.ts       シーン構築・レース進行
 ```
@@ -569,5 +582,6 @@ src/main.ts       シーン構築・レース進行
 | --- | --- |
 | ソースコード (`src/`, `tools/`, `index.html`) | MIT — [LICENSE](LICENSE) |
 | 3D 都市データ (`public/data/`, `data/`) | CC BY 4.0 — [DATA_LICENSE.md](DATA_LICENSE.md) |
+| 経由地の紹介の看板の写真 (`public/photos/`) | 写真ごとに CC0・CC BY・CC BY-SA (警固屋はゲーム画面) — [DATA_LICENSE.md](DATA_LICENSE.md) |
 
 データの出典は国土交通省「3D都市モデル（Project PLATEAU）呉市（2020年度）」、ルート計画・鉄道の線形・公園と水面の輪郭・海岸線・トンネルと螺旋の線形は © OpenStreetMap contributors (ODbL) です。加工内容の一覧は [DATA_LICENSE.md](DATA_LICENSE.md) にあります。
